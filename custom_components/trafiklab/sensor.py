@@ -95,6 +95,7 @@ class TrafikLabSensor(CoordinatorEntity[TrafikLabCoordinator], SensorEntity):
         super().__init__(coordinator)
         self.entity_description = description
         self._entry = entry
+        self._stop_location: tuple[float, float] | None = None
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_has_entity_name = True
         configured_name = (self._entry.data.get(CONF_NAME) or "").strip() or "trafiklab"
@@ -182,7 +183,37 @@ class TrafikLabSensor(CoordinatorEntity[TrafikLabCoordinator], SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        api_error = getattr(self.coordinator, "last_api_error", None)
+        attrs = self._build_attributes()
+        if self._entry.data.get(CONF_SENSOR_TYPE, "departure") != SENSOR_TYPE_RESROBOT:
+            self._update_stop_location()
+            if self._stop_location:
+                attrs["latitude"], attrs["longitude"] = self._stop_location
+        return attrs
+
+    def _update_stop_location(self) -> None:
+        """Remember the stop's position, which places the sensor on the map.
+
+        An area can hold several stops; use the average of those serving the
+        configured transport modes, or of all stops when none match.
+        """
+        merged_cfg = {**self._entry.data, **self._entry.options}
+        wanted = {m.upper() for m in merged_cfg.get(CONF_TRANSPORT_MODES) or [] if m}
+        stops = [
+            stop
+            for stop in (self.coordinator.data or {}).get("stops") or []
+            if isinstance(stop.get("lat"), (int, float))
+            and isinstance(stop.get("lon"), (int, float))
+        ]
+        stops = [
+            stop for stop in stops if wanted & set(stop.get("transport_modes") or [])
+        ] or stops
+        if stops:
+            self._stop_location = (
+                round(sum(stop["lat"] for stop in stops) / len(stops), 6),
+                round(sum(stop["lon"] for stop in stops) / len(stops), 6),
+            )
+
+    def _build_attributes(self) -> dict[str, Any]:
         if not self.coordinator.data:
             attrs: dict[str, Any] = {}
             self._inject_api_error(attrs)
