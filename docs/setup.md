@@ -143,6 +143,37 @@ Examples:
 
 If the field is left empty, updates always occur. On template errors, the integration logs a warning and performs the update to avoid stale data.
 
+## Showing Stops and Vehicles on the Map
+
+Departure and arrival sensors work with the Home Assistant [Map card](https://www.home-assistant.io/dashboards/map/). Travel Search sensors are not supported.
+
+### Stop location (always on)
+
+Each departure/arrival sensor has `latitude` and `longitude` attributes for its stop, so no setup or extra API key is needed. When a stop area has several stop points, the location is the average of those serving the selected transport modes. Because the sensors have a location, they also appear on the default **Map** dashboard.
+
+### Live vehicle position (optional)
+
+1. In [Trafiklab's developer portal](https://developer.trafiklab.se), add the **GTFS Sweden 3 Realtime** API to your project. The key is free and separate from your other keys.
+2. In Home Assistant, open **Configure** on a departure/arrival sensor (or add a new one) and turn on **Show live vehicle position on the map**.
+3. The first time, you are asked for the key. It is not asked for again.
+
+The sensor's device gets a **Vehicle** tracker (`device_tracker`) that follows the first upcoming departure/arrival, after your filters, whose vehicle reports a position. Add it to a map card:
+
+```yaml
+type: map
+entities:
+  - sensor.trafiklab_departure_home   # the stop
+  - device_tracker.home_vehicle       # replace with your entity IDs
+```
+
+**The shared key.** It is stored in one extra integration entry called **Live positions**, next to your sensors. Use **Reconfigure** on it to change the key, **Configure** to change how often positions are requested, and delete it to remove the key. If Trafiklab rejects the key, Home Assistant asks you for a new one.
+
+**Coverage.** Positions exist only for SL, UL, Östgötatrafiken, JLT, Kronoberg, KLT, Gotland, Blekingetrafiken, Skånetrafiken, Hallandstrafiken, Värmlandstrafik, Örebro, Västmanland, Dalatrafik, X-trafik, Din Tur and Flixbus. SJ and Västtrafik, among others, publish none. See [GTFS Sweden 3](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sweden/) for the current list. The operator is detected automatically; set **Operator** on the sensor if no vehicle shows up for an operator on this list.
+
+**An empty map is normal** when no upcoming trip has a recent position, for example before a vehicle has started its run.
+
+**API quota.** One request is made per interval (default 120 seconds) in total, however many sensors you have, and none when no departure is upcoming. That is about 22,300 requests in a 31-day month, within the 30,000 of a standard (Bronze) key. With several operators they take turns, so each one updates less often.
+
 ## Sensor State Format
 - Sensor state returns **integer minutes** until next departure/arrival
 - Positive numbers indicate future departures (e.g., `15` = 15 minutes until departure)

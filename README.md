@@ -43,6 +43,7 @@ This integration is entirely community-developed and is not developed by, or in 
 - **Transport mode filtering**: Filter by transport category — Bus, Metro, Train, Tram, or Boat/Ferry — for both Realtime and Travel Search sensors
 - **Flexible sensor configuration**: Create separate sensors for departures and arrivals
 - **Stop lookup service**: Find stop IDs by name using a Home Assistant service call
+- **Map support**: Departure/arrival sensors show their stop on the map, and can optionally track the next vehicle's live position (free GTFS Sweden 3 Realtime key, entered once; not all operators publish positions) — see [setup](docs/setup.md#showing-stops-and-vehicles-on-the-map)
 - **Update now service**: Force an immediate data refresh for one or all sensors — by service call or via the entry's button
 - **Calendar entity**: Each entry also gets a calendar with its departures, arrivals or trips as events, for easy display with a calendar card. It is disabled by default; enable it in the entity settings. It only covers the configured time window ahead, and uses no extra API calls
 - **Ad-hoc travel search service**: Query Resrobot for a journey on-demand without a permanent sensor, using stop IDs, coordinates, stop names, HA zones, or person/device_tracker entities
@@ -71,7 +72,7 @@ This integration is entirely community-developed and is not developed by, or in 
 
 1. Get your API key(s) from [Trafiklab](https://www.trafiklab.se/) - it's free but please note that there are a default API quota with API call limitation.
 2. Find the area/stop ID for your desired stop using the Stop Lookup service — see [Finding Your Stop ID](docs/setup.md#finding-your-stop-id)
-3. Use Home Assistant 2024.8.0 or newer
+3. Use Home Assistant 2024.11.0 or newer
 
 **Note about Resrobot:** Trip planning uses Resrobot Travel Search which requires its own API key, requested from the same Trafiklab website where you request the Realtime API key. Make sure to activate/request both keys if you plan to use both sensor types.
 
@@ -198,6 +199,7 @@ This integration uses the following Trafiklab APIs and endpoints:
 - [Trafiklab Realtime APIs](https://www.trafiklab.se/api/our-apis/trafiklab-realtime-apis/) — departures, arrivals, and stop lookup
 - [Trafiklab Timetables](https://www.trafiklab.se/api/our-apis/trafiklab-realtime-apis/timetables/) — departure and arrival boards
 - [Trafiklab Stop Lookup](https://www.trafiklab.se/api/our-apis/trafiklab-realtime-apis/stop-lookup/) — finding stops by name (used by the `stop_lookup` service)
+- [GTFS Sweden 3 Realtime](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sweden/) — live vehicle positions (optional; requires its own API key)
 - [Resrobot v2.1 Travel Search](https://www.trafiklab.se/api/our-apis/resrobot-v21/) — trip planning between any two points in Sweden (used by Travel Search sensors and the `travel_search` service; requires a separate Resrobot API key)
 - [Resrobot v2.1 Stop Lookup](https://www.trafiklab.se/api/our-apis/resrobot-v21/stop-lookup/) — stop name resolution returning national stop IDs (used internally by the `travel_search` service when `origin_type` or `destination_type` is `"name"`)
 

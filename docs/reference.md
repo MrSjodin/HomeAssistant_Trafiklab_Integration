@@ -105,6 +105,21 @@ All sensors include comprehensive attributes for automation use:
 - `platform`: Platform or stop position
 - `upcoming`: Array of upcoming departures/arrivals (see structure below)
 - `trips`: (Travel Search only) Array of upcoming trips — see structure below
+- `latitude` / `longitude`: (Departure/Arrival only) Location of the stop, used by map cards
+
+### Live Vehicle Tracker
+
+Created per departure/arrival sensor when live vehicle position is turned on — see [setup](setup.md#showing-stops-and-vehicles-on-the-map). Its state is the zone the vehicle is in (`home`, `not_home` or a zone name), or `unknown` when no upcoming vehicle has a recent position. While a position is shown it has these attributes:
+
+- `latitude` / `longitude`: Position of the vehicle
+- `line`, `destination`, `transport_mode`: The departure/arrival being followed
+- `expected_time`: Expected departure/arrival at your stop (ISO format with offset)
+- `trip_id`: Trip identifier, usable with the `trafiklab.trip_details` service
+- `operator`: Operator feed the position came from
+- `bearing` / `speed_kmh`: Heading in degrees and speed, `null` when not reported
+- `position_timestamp`: When the vehicle reported the position (UTC)
+
+The tracker follows whichever trip is next, so its history spans different vehicles.
 
 ### Travel Search Trips Array Structure
 
