@@ -23,11 +23,15 @@
           "time_window": "Tidsfönster (minuter framåt att söka)",
           "refresh_interval": "Datauppdateringsintervall (sekunder)",
           "update_condition": "Uppdateringsvillkor (mall; rendera till 'true' för att hämta)",
-          "max_results": "Maximalt antal resultat (avgångar/ankomster att visa)"
+          "max_results": "Maximalt antal resultat (avgångar/ankomster att visa)",
+          "live_position": "Visa fordonets position på kartan",
+          "operator": "Trafikoperatör (för fordonsposition)"
         },
         "data_description": {
           "transport_modes": "Lämna tomt för att visa alla transportmedel.",
-          "time_window": "Tidtabell-API:et returnerar alltid ett fast 60-minutersfönster per anrop. Fönster över 60 minuter innebär ett extra API-anrop per ytterligare 60 minuter vid varje uppdatering (t.ex. 180 minuter = 3 anrop)."
+          "time_window": "Tidtabell-API:et returnerar alltid ett fast 60-minutersfönster per anrop. Fönster över 60 minuter innebär ett extra API-anrop per ytterligare 60 minuter vid varje uppdatering (t.ex. 180 minuter = 3 anrop).",
+          "live_position": "Lägger till en spårare som följer nästa fordon som rapporterar sin position. Alla operatörer gör inte det.",
+          "operator": "Låt stå på Automatiskt om inte fordon saknas."
         }
       },
       "resrobot": {
@@ -81,6 +85,32 @@
         },
         "data_description": {}
       },
+      "gtfs_key": {
+        "title": "Fordonspositioner i realtid",
+        "description": "Fordonspositioner kräver en kostnadsfri API-nyckel för **GTFS Sweden 3 Realtime**. Lägg till det API:et i ditt projekt på {url}. Du anger nyckeln bara en gång; alla sensorer delar den.",
+        "data": {
+          "gtfs_api_key": "API-nyckel för GTFS Sweden 3 Realtime"
+        },
+        "data_description": {
+          "gtfs_api_key": "Lämna tomt för att spara sensorn utan fordonsposition."
+        }
+      },
+      "reauth_confirm": {
+        "title": "GTFS-nyckeln avvisades",
+        "description": "Ange en giltig API-nyckel för **GTFS Sweden 3 Realtime** från {url}.",
+        "data": {
+          "gtfs_api_key": "API-nyckel för GTFS Sweden 3 Realtime"
+        },
+        "data_description": {}
+      },
+      "reconfigure_live_positions": {
+        "title": "Byt GTFS-nyckel",
+        "description": "Nyckeln från {url} delas av alla sensorer med fordonsposition.",
+        "data": {
+          "gtfs_api_key": "API-nyckel för GTFS Sweden 3 Realtime"
+        },
+        "data_description": {}
+      },
       "reconfigure_resrobot": {
         "title": "Omkonfigurera Resrobot Resesökning",
         "description": "Uppdatera API-nyckeln eller reseändpunkterna för den här sensorn.",
@@ -103,7 +133,9 @@
       "unknown": "Oväntat fel uppstod: {error_detail}"
     },
     "abort": {
-      "already_configured": "Denna sensorkonfiguration är redan konfigurerad"
+      "already_configured": "Denna sensorkonfiguration är redan konfigurerad",
+      "reauth_successful": "GTFS-nyckeln har uppdaterats",
+      "reconfigure_successful": "Omkonfigurationen lyckades"
     }
   },
   "entity": {
@@ -121,6 +153,11 @@
     "button": {
       "update_now": {
         "name": "Uppdatera nu"
+      }
+    },
+    "device_tracker": {
+      "vehicle": {
+        "name": "Fordon"
       }
     },
     "calendar": {
@@ -152,6 +189,28 @@
         "person": "Person / Enhetsspårare"
       }
     },
+    "operator": {
+      "options": {
+        "auto": "Automatiskt",
+        "sl": "SL (Stockholm)",
+        "ul": "UL (Uppsala)",
+        "otraf": "Östgötatrafiken",
+        "jlt": "JLT (Jönköping)",
+        "krono": "Kronoberg",
+        "klt": "KLT (Kalmar)",
+        "gotland": "Gotland",
+        "blekinge": "Blekingetrafiken",
+        "skane": "Skånetrafiken",
+        "halland": "Hallandstrafiken",
+        "varm": "Värmlandstrafik",
+        "orebro": "Örebro",
+        "vastmanland": "Västmanland",
+        "dt": "Dalatrafik",
+        "xt": "X-trafik",
+        "dintur": "Din Tur (Västernorrland)",
+        "flixbus": "Flixbus"
+      }
+    },
     "transport_modes": {
       "options": {
         "bus": "Buss",
@@ -174,11 +233,35 @@
           "time_window": "Tidsfönster (minuter framåt att söka)",
           "refresh_interval": "Datauppdateringsintervall (sekunder)",
           "update_condition": "Uppdateringsvillkor (mall; rendera till 'true' för att hämta)",
-          "max_results": "Maximalt antal resultat (avgångar/ankomster att visa)"
+          "max_results": "Maximalt antal resultat (avgångar/ankomster att visa)",
+          "live_position": "Visa fordonets position på kartan",
+          "operator": "Trafikoperatör (för fordonsposition)"
         },
         "data_description": {
           "transport_modes": "Lämna tomt för att visa alla transportmedel.",
-          "time_window": "Tidtabell-API:et returnerar alltid ett fast 60-minutersfönster per anrop. Fönster över 60 minuter innebär ett extra API-anrop per ytterligare 60 minuter vid varje uppdatering (t.ex. 180 minuter = 3 anrop)."
+          "time_window": "Tidtabell-API:et returnerar alltid ett fast 60-minutersfönster per anrop. Fönster över 60 minuter innebär ett extra API-anrop per ytterligare 60 minuter vid varje uppdatering (t.ex. 180 minuter = 3 anrop).",
+          "live_position": "Lägger till en spårare som följer nästa fordon som rapporterar sin position. Alla operatörer gör inte det.",
+          "operator": "Låt stå på Automatiskt om inte fordon saknas."
+        }
+      },
+      "gtfs_key": {
+        "title": "Fordonspositioner i realtid",
+        "description": "Fordonspositioner kräver en kostnadsfri API-nyckel för **GTFS Sweden 3 Realtime**. Lägg till det API:et i ditt projekt på {url}. Du anger nyckeln bara en gång; alla sensorer delar den.",
+        "data": {
+          "gtfs_api_key": "API-nyckel för GTFS Sweden 3 Realtime"
+        },
+        "data_description": {
+          "gtfs_api_key": "Lämna tomt för att spara utan fordonsposition."
+        }
+      },
+      "init_live_positions": {
+        "title": "Inställningar för fordonspositioner",
+        "description": "Alla sensorer delar dessa inställningar.",
+        "data": {
+          "refresh_interval": "Sekunder mellan positionsanrop"
+        },
+        "data_description": {
+          "refresh_interval": "Totalt ett anrop per intervall, turvis mellan operatörerna. 120 sekunder förbrukar cirka 22 300 av de 30 000 anropen per månad för en standardnyckel (Bronze)."
         }
       },
       "init_resrobot": {
@@ -203,6 +286,10 @@
     }
   },
   "issues": {
+    "live_positions_missing": {
+      "title": "Trafiklabs fordonspositioner behöver en GTFS-nyckel",
+      "description": "En eller flera sensorer har fordonsposition aktiverad, men den delade posten **Live positions** har tagits bort. Öppna **Konfigurera** på en av sensorerna och spara för att ange nyckeln igen, eller stäng av alternativet."
+    },
     "invalid_api_key": {
       "title": "Ogiltig Trafiklab API-nyckel för {entry_title}",
       "description": "API-nyckeln konfigurerad för **{entry_title}** är ej behörig. Konfigurera om integrationen med en giltig Trafiklab API-nyckel."

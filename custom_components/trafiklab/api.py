@@ -17,6 +17,7 @@ from .const import (
     RESROBOT_BASE_URL,
     RESROBOT_TRAVEL_SEARCH_ENDPOINT,
     RESROBOT_LOCATION_ENDPOINT,
+    GTFS_VEHICLE_POSITIONS_URL,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -332,6 +333,36 @@ class TrafikLabApiClient:
             raise
         except aiohttp.ClientError as err:
             raise TrafikLabApiError(f"Request failed: {err}") from err
+
+    async def get_vehicle_positions(self, operator: str) -> bytes:
+        """Get the GTFS Realtime VehiclePositions feed (protobuf) for an operator.
+
+        Requires a GTFS Sweden 3 Realtime key. The URL and the response body can
+        contain the key, so neither is ever part of an error message.
+        """
+        url = GTFS_VEHICLE_POSITIONS_URL.format(operator=operator)
+        try:
+            async with self.session.get(
+                url,
+                params={"key": self.api_key},
+                timeout=aiohttp.ClientTimeout(total=2 * self.timeout),
+            ) as response:
+                status = response.status
+                if status == 200:
+                    return await response.read()
+        except asyncio.TimeoutError:
+            raise TrafikLabApiError("Request timed out") from None
+        except aiohttp.ClientError as err:
+            raise TrafikLabApiError(f"Request failed: {type(err).__name__}") from None
+
+        error_class = TrafikLabApiError
+        if status in (401, 403):
+            error_class = TrafikLabAuthError
+        elif status == 429:
+            error_class = TrafikLabQuotaError
+        elif status >= 500:
+            error_class = TrafikLabServerError
+        raise error_class(f"HTTP {status}", http_status=status)
 
     async def search_stops(self, search_value: str) -> dict[str, Any]:
         """Search for stops by name using the Realtime API (returns local stop IDs)."""

@@ -17,11 +17,20 @@ from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.loader import async_get_integration
 
 from .api import TrafikLabApiClient, TrafikLabApiError
-from .const import CONF_API_KEY, CONF_STOP_ID, DOMAIN
+from .const import (
+    CONF_API_KEY,
+    CONF_GTFS_API_KEY,
+    CONF_SENSOR_TYPE,
+    CONF_STOP_ID,
+    DOMAIN,
+    SENSOR_TYPE_LIVE_POSITIONS,
+)
+from .vehicle_positions import async_get_manager
 
 # Keys to redact from diagnostics data for privacy
 TO_REDACT = {
     CONF_API_KEY,
+    CONF_GTFS_API_KEY,
     "api_key",
     "key",
 }
@@ -31,6 +40,16 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
+    if entry.data.get(CONF_SENSOR_TYPE) == SENSOR_TYPE_LIVE_POSITIONS:
+        return {
+            "home_assistant_version": HA_VERSION,
+            "config_entry": {
+                "data": async_redact_data(entry.data, TO_REDACT),
+                "options": dict(entry.options),
+            },
+            "vehicle_positions": async_get_manager(hass).diagnostics(),
+        }
+
     coordinator = hass.data[DOMAIN][entry.entry_id]
 
     # Resolve integration metadata (version from manifest)

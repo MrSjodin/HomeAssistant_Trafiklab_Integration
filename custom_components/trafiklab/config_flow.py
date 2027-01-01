@@ -11,6 +11,7 @@ from homeassistant.const import CONF_NAME as HA_CONF_NAME  # avoid collision; no
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from homeassistant.helpers.selector import (
     SelectSelector,
@@ -61,7 +62,18 @@ from .const import (
     DEFAULT_MAX_RESULTS,
     CONF_TRANSPORT_MODES,
     CONF_INCLUDE_PLATFORM,
+    CONF_GTFS_API_KEY,
+    CONF_LIVE_POSITION,
+    CONF_OPERATOR,
+    DEFAULT_GTFS_INTERVAL,
+    LIVE_POSITIONS_TITLE,
+    LIVE_POSITIONS_UNIQUE_ID,
+    MINIMUM_GTFS_INTERVAL,
+    OPERATOR_AUTO,
+    SENSOR_TYPE_LIVE_POSITIONS,
+    VEHICLE_POSITION_OPERATORS,
 )
+from .vehicle_positions import get_live_positions_entry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -102,6 +114,47 @@ _LOCATION_TYPE_SELECTOR = SelectSelector(
 )
 
 
+_OPERATOR_SELECTOR = SelectSelector(
+    SelectSelectorConfig(
+        options=[OPERATOR_AUTO, *VEHICLE_POSITION_OPERATORS],
+        multiple=False,
+        mode=SelectSelectorMode.DROPDOWN,
+        translation_key="operator",
+    )
+)
+
+_LIVE_POSITION_FIELDS: dict[Any, Any] = {
+    vol.Optional(CONF_LIVE_POSITION, default=False): bool,
+    vol.Optional(CONF_OPERATOR, default=OPERATOR_AUTO): _OPERATOR_SELECTOR,
+}
+
+_GTFS_KEY_URL = "https://developer.trafiklab.se"
+
+
+async def _async_check_gtfs_key(hass: HomeAssistant, api_key: str) -> tuple[str | None, str]:
+    """Try the GTFS key; return (error, detail), or (None, "") when it works."""
+    client = TrafikLabApiClient(api_key, session=async_get_clientsession(hass))
+    try:
+        # Any operator will do to check the key; Gotland's feed is small
+        await client.get_vehicle_positions("gotland")
+    except TrafikLabAuthError as err:
+        return "invalid_api_key", _error_detail(err)
+    except TrafikLabQuotaError as err:
+        return "quota_exceeded", _error_detail(err)
+    except TrafikLabApiError as err:
+        return "cannot_connect", _error_detail(err)
+    return None, ""
+
+
+async def _async_create_live_positions_entry(hass: HomeAssistant, api_key: str) -> None:
+    """Store the GTFS key in the shared entry used by all sensors."""
+    await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_IMPORT},
+        data={CONF_GTFS_API_KEY: api_key},
+    )
+
+
 STEP_SENSOR_DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_SENSOR_TYPE, default=SENSOR_TYPE_DEPARTURE): _SENSOR_TYPE_DEP_ARR_SELECTOR,
@@ -137,7 +190,85 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._name = None
         self._sensor_type = None
         self._api_key_rejected = False
+        # Sensor entry waiting for the GTFS key before it is created
+        self._pending_entry: dict[str, Any] = {}
 
+    async def _async_gtfs_key_form(
+        self, step_id: str, errors: dict[str, str], detail: str, required: bool = True
+    ) -> FlowResult:
+        marker = vol.Required if required else vol.Optional
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=vol.Schema({marker(CONF_GTFS_API_KEY): str}),
+            errors=errors,
+            description_placeholders={"error_detail": detail, "url": _GTFS_KEY_URL},
+        )
+
+    async def async_step_gtfs_key(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Ask for the GTFS key once, when live position is first enabled."""
+        errors: dict[str, str] = {}
+        detail = ""
+        if user_input is not None:
+            api_key = (user_input.get(CONF_GTFS_API_KEY) or "").strip()
+            if not api_key:
+                self._pending_entry["options"][CONF_LIVE_POSITION] = False
+                return self.async_create_entry(**self._pending_entry)
+            error, detail = await _async_check_gtfs_key(self.hass, api_key)
+            if not error:
+                await _async_create_live_positions_entry(self.hass, api_key)
+                return self.async_create_entry(**self._pending_entry)
+            errors[CONF_GTFS_API_KEY] = error
+        return await self._async_gtfs_key_form("gtfs_key", errors, detail, required=False)
+
+    async def async_step_import(self, import_data: dict[str, Any]) -> FlowResult:
+        """Create the shared live positions entry (started by another flow)."""
+        await self.async_set_unique_id(LIVE_POSITIONS_UNIQUE_ID)
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(
+            title=LIVE_POSITIONS_TITLE,
+            data={
+                CONF_SENSOR_TYPE: SENSOR_TYPE_LIVE_POSITIONS,
+                CONF_GTFS_API_KEY: import_data[CONF_GTFS_API_KEY],
+            },
+        )
+
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> FlowResult:
+        """The GTFS key was rejected while fetching positions."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        return await self._async_update_gtfs_key(
+            "reauth_confirm", self._get_reauth_entry(), user_input
+        )
+
+    async def async_step_reconfigure_live_positions(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        return await self._async_update_gtfs_key(
+            "reconfigure_live_positions", self._get_reconfigure_entry(), user_input
+        )
+
+    async def _async_update_gtfs_key(
+        self,
+        step_id: str,
+        entry: config_entries.ConfigEntry,
+        user_input: dict[str, Any] | None,
+    ) -> FlowResult:
+        errors: dict[str, str] = {}
+        detail = ""
+        if user_input is not None:
+            api_key = user_input[CONF_GTFS_API_KEY].strip()
+            error, detail = await _async_check_gtfs_key(self.hass, api_key)
+            if not error:
+                return self.async_update_reload_and_abort(
+                    entry, data={**entry.data, CONF_GTFS_API_KEY: api_key}
+                )
+            errors[CONF_GTFS_API_KEY] = error
+        return await self._async_gtfs_key_form(step_id, errors, detail)
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -256,13 +387,18 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_REFRESH_INTERVAL: user_input.get(CONF_REFRESH_INTERVAL, DEFAULT_SCAN_INTERVAL),
                     CONF_UPDATE_CONDITION: user_input.get(CONF_UPDATE_CONDITION, ""),
                     CONF_MAX_RESULTS: user_input.get(CONF_MAX_RESULTS, DEFAULT_MAX_RESULTS),
+                    CONF_LIVE_POSITION: user_input.get(CONF_LIVE_POSITION, False),
+                    CONF_OPERATOR: user_input.get(CONF_OPERATOR, OPERATOR_AUTO),
                 }
                 unique_id = f"{self._stop_id}_{self._sensor_type}"
                 await self.async_set_unique_id(unique_id)
                 self._abort_if_unique_id_configured()
                 sensor_type_name = "Departures" if self._sensor_type == SENSOR_TYPE_DEPARTURE else "Arrivals"
                 title = f"{self._name} {sensor_type_name}".strip()
-                return self.async_create_entry(title=title, data=base_data, options=options_data)
+                self._pending_entry = {"title": title, "data": base_data, "options": options_data}
+                if options_data[CONF_LIVE_POSITION] and get_live_positions_entry(self.hass) is None:
+                    return await self.async_step_gtfs_key()
+                return self.async_create_entry(**self._pending_entry)
 
         # Show form for Departure/Arrival sensor config. When the API key has
         # been rejected, include it so the error is visible and can be fixed.
@@ -285,6 +421,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_MAX_RESULTS, default=DEFAULT_MAX_RESULTS): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=100)
                 ),
+                **_LIVE_POSITION_FIELDS,
             })
         # Keep what the user entered when the form is shown again after an error
         suggested = {**(user_input or {})}
@@ -489,6 +626,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle reconfiguration of an existing entry (change data fields)."""
         entry = self._get_reconfigure_entry()
         sensor_type = entry.data.get(CONF_SENSOR_TYPE)
+        if sensor_type == SENSOR_TYPE_LIVE_POSITIONS:
+            return await self.async_step_reconfigure_live_positions(user_input)
         if sensor_type == SENSOR_TYPE_RESROBOT:
             return await self.async_step_reconfigure_resrobot(user_input)
         return await self.async_step_reconfigure_departure_arrival(user_input)
@@ -621,14 +760,21 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         """Initialize options flow."""
         super().__init__()
         self._entry = config_entry
+        # Sensor options waiting for the GTFS key before they are saved
+        self._pending_options: dict[str, Any] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:  # noqa: D401
-        is_resrobot = self._entry.data.get(CONF_SENSOR_TYPE) == SENSOR_TYPE_RESROBOT
+        sensor_type = self._entry.data.get(CONF_SENSOR_TYPE)
 
-        if is_resrobot:
+        if sensor_type == SENSOR_TYPE_RESROBOT:
             return await self.async_step_init_resrobot(user_input)
+        if sensor_type == SENSOR_TYPE_LIVE_POSITIONS:
+            return await self.async_step_init_live_positions(user_input)
 
         if user_input is not None:
+            if user_input.get(CONF_LIVE_POSITION) and get_live_positions_entry(self.hass) is None:
+                self._pending_options = user_input
+                return await self.async_step_gtfs_key()
             return self.async_create_entry(title="", data=user_input)
 
         schema = vol.Schema({
@@ -645,6 +791,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             vol.Optional(CONF_MAX_RESULTS, default=DEFAULT_MAX_RESULTS): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=100)
             ),
+            **_LIVE_POSITION_FIELDS,
         })
         current_values = {**self._entry.data, **self._entry.options}
         # Normalize transport_modes: old entries may lack the key, have None stored,
@@ -658,6 +805,46 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(schema, current_values),
+        )
+
+    async def async_step_gtfs_key(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Ask for the GTFS key once, when live position is first enabled."""
+        errors: dict[str, str] = {}
+        detail = ""
+        if user_input is not None:
+            api_key = (user_input.get(CONF_GTFS_API_KEY) or "").strip()
+            if not api_key:
+                self._pending_options[CONF_LIVE_POSITION] = False
+                return self.async_create_entry(title="", data=self._pending_options)
+            error, detail = await _async_check_gtfs_key(self.hass, api_key)
+            if not error:
+                await _async_create_live_positions_entry(self.hass, api_key)
+                return self.async_create_entry(title="", data=self._pending_options)
+            errors[CONF_GTFS_API_KEY] = error
+        return self.async_show_form(
+            step_id="gtfs_key",
+            data_schema=vol.Schema({vol.Optional(CONF_GTFS_API_KEY): str}),
+            errors=errors,
+            description_placeholders={"error_detail": detail, "url": _GTFS_KEY_URL},
+        )
+
+    async def async_step_init_live_positions(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Options for the shared live positions entry."""
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        schema = vol.Schema({
+            vol.Optional(CONF_REFRESH_INTERVAL, default=DEFAULT_GTFS_INTERVAL): vol.All(
+                vol.Coerce(int), vol.Range(min=MINIMUM_GTFS_INTERVAL, max=900)
+            ),
+        })
+        return self.async_show_form(
+            step_id="init_live_positions",
+            data_schema=self.add_suggested_values_to_schema(schema, dict(self._entry.options)),
         )
 
     async def async_step_init_resrobot(self, user_input: dict[str, Any] | None = None) -> FlowResult:

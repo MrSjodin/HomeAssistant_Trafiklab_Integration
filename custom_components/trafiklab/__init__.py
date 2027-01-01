@@ -18,11 +18,18 @@ from .const import (
     REALTIME_WINDOW_MINUTES,
     SENSOR_TYPE_ARRIVAL,
     SENSOR_TYPE_DEPARTURE,
+    SENSOR_TYPE_LIVE_POSITIONS,
 )
 from .coordinator import TrafikLabCoordinator
 from .services_setup import async_setup_services, async_remove_services
+from .vehicle_positions import async_get_manager
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BUTTON, Platform.CALENDAR]
+PLATFORMS: list[Platform] = [
+    Platform.SENSOR,
+    Platform.BUTTON,
+    Platform.CALENDAR,
+    Platform.DEVICE_TRACKER,
+]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,6 +56,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Trafiklab from a config entry."""
+    if entry.data.get(CONF_SENSOR_TYPE) == SENSOR_TYPE_LIVE_POSITIONS:
+        # Only holds the shared GTFS key: no coordinator and no platforms
+        async_get_manager(hass).async_key_changed()
+        return True
+
     _LOGGER.info("[Trafiklab] Setting up config entry %s", entry.entry_id)
     coordinator = TrafikLabCoordinator(hass, entry)
     
@@ -190,6 +202,8 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool: 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
+    if entry.data.get(CONF_SENSOR_TYPE) == SENSOR_TYPE_LIVE_POSITIONS:
+        return True
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         hass.data[DOMAIN].pop(entry.entry_id)
         
@@ -198,6 +212,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             async_remove_services(hass)
     
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Clean up after a removed config entry."""
+    if entry.data.get(CONF_SENSOR_TYPE) == SENSOR_TYPE_LIVE_POSITIONS:
+        async_get_manager(hass).async_entry_removed()
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

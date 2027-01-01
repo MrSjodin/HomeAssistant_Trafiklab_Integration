@@ -32,7 +32,29 @@ CONF_REALTIME_API_KEY: Final = "realtime_api_key"
 CONF_MAX_RESULTS: Final = "max_results"
 
 
+# Live vehicle position (Departure/Arrival sensors)
+CONF_LIVE_POSITION: Final = "live_position"
+CONF_OPERATOR: Final = "operator"
+CONF_GTFS_API_KEY: Final = "gtfs_api_key"
+OPERATOR_AUTO: Final = "auto"
+# Operators with a GTFS Sweden 3 VehiclePositions feed
+VEHICLE_POSITION_OPERATORS: Final = (
+    "sl", "ul", "otraf", "jlt", "krono", "klt", "gotland", "blekinge", "skane",
+    "halland", "varm", "orebro", "vastmanland", "dt", "xt", "dintur", "flixbus",
+)
+GTFS_VEHICLE_POSITIONS_URL: Final = (
+    "https://opendata.samtrafiken.se/gtfs-rt-sweden/{operator}/VehiclePositionsSweden.pb"
+)
+# The shared config entry that holds the GTFS Sweden 3 Realtime key
+LIVE_POSITIONS_UNIQUE_ID: Final = "gtfs_live_positions"
+LIVE_POSITIONS_TITLE: Final = "Live positions"
+# At 120 s a 31-day month is ~22,300 requests (Bronze quota: 30,000)
+DEFAULT_GTFS_INTERVAL: Final = 120
+MINIMUM_GTFS_INTERVAL: Final = 15
+
 # Sensor types
+# Not a sensor: marks the shared live positions config entry
+SENSOR_TYPE_LIVE_POSITIONS: Final = "live_positions"
 SENSOR_TYPE_DEPARTURE: Final = "departure"
 SENSOR_TYPE_ARRIVAL: Final = "arrival"
 SENSOR_TYPE_RESROBOT: Final = "resrobot_travel_search"

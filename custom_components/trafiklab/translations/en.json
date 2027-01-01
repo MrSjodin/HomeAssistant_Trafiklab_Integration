@@ -23,11 +23,15 @@
           "time_window": "Time Window (minutes ahead to search)",
           "refresh_interval": "Data Refresh Interval (seconds)",
           "update_condition": "Update Condition (template; render to 'true' to fetch)",
-          "max_results": "Maximum Number of Results (departures/arrivals to return)"
+          "max_results": "Maximum Number of Results (departures/arrivals to return)",
+          "live_position": "Show live vehicle position on the map",
+          "operator": "Operator (for live position)"
         },
         "data_description": {
           "transport_modes": "Leave empty to show all modes.",
-          "time_window": "The Timetable API returns a fixed 60-minute window per call. Windows above 60 minutes trigger one extra API call per additional 60 minutes on every refresh (e.g. 180 minutes = 3 calls)."
+          "time_window": "The Timetable API returns a fixed 60-minute window per call. Windows above 60 minutes trigger one extra API call per additional 60 minutes on every refresh (e.g. 180 minutes = 3 calls).",
+          "live_position": "Adds a tracker following the next vehicle that reports its position. Not all operators do.",
+          "operator": "Leave on Automatic unless no vehicle shows up."
         }
       },
       "resrobot": {
@@ -81,6 +85,32 @@
         },
         "data_description": {}
       },
+      "gtfs_key": {
+        "title": "Live vehicle positions",
+        "description": "Live positions need a free **GTFS Sweden 3 Realtime** API key. Add that API to your project at {url}. You only enter it once; all sensors share it.",
+        "data": {
+          "gtfs_api_key": "GTFS Sweden 3 Realtime API key"
+        },
+        "data_description": {
+          "gtfs_api_key": "Leave empty to save the sensor without live position."
+        }
+      },
+      "reauth_confirm": {
+        "title": "GTFS key rejected",
+        "description": "Enter a valid **GTFS Sweden 3 Realtime** API key from {url}.",
+        "data": {
+          "gtfs_api_key": "GTFS Sweden 3 Realtime API key"
+        },
+        "data_description": {}
+      },
+      "reconfigure_live_positions": {
+        "title": "Change GTFS key",
+        "description": "This key from {url} is shared by all sensors with live position.",
+        "data": {
+          "gtfs_api_key": "GTFS Sweden 3 Realtime API key"
+        },
+        "data_description": {}
+      },
       "reconfigure_resrobot": {
         "title": "Reconfigure Resrobot Travel Search",
         "description": "Update the API key or trip endpoints for this sensor.",
@@ -103,7 +133,9 @@
       "unknown": "Unexpected error occurred: {error_detail}"
     },
     "abort": {
-      "already_configured": "This sensor configuration is already configured"
+      "already_configured": "This sensor configuration is already configured",
+      "reauth_successful": "The GTFS key was updated",
+      "reconfigure_successful": "Reconfiguration was successful"
     }
   },
   "entity": {
@@ -121,6 +153,11 @@
     "button": {
       "update_now": {
         "name": "Update now"
+      }
+    },
+    "device_tracker": {
+      "vehicle": {
+        "name": "Vehicle"
       }
     },
     "calendar": {
@@ -152,6 +189,28 @@
         "person": "Person / Device tracker"
       }
     },
+    "operator": {
+      "options": {
+        "auto": "Automatic",
+        "sl": "SL (Stockholm)",
+        "ul": "UL (Uppsala)",
+        "otraf": "Östgötatrafiken",
+        "jlt": "JLT (Jönköping)",
+        "krono": "Kronoberg",
+        "klt": "KLT (Kalmar)",
+        "gotland": "Gotland",
+        "blekinge": "Blekingetrafiken",
+        "skane": "Skånetrafiken",
+        "halland": "Hallandstrafiken",
+        "varm": "Värmlandstrafik",
+        "orebro": "Örebro",
+        "vastmanland": "Västmanland",
+        "dt": "Dalatrafik",
+        "xt": "X-trafik",
+        "dintur": "Din Tur (Västernorrland)",
+        "flixbus": "Flixbus"
+      }
+    },
     "transport_modes": {
       "options": {
         "bus": "Bus",
@@ -174,11 +233,35 @@
           "time_window": "Time Window (minutes ahead to search)",
           "refresh_interval": "Data Refresh Interval (seconds)",
           "update_condition": "Update Condition (template; render to 'true' to fetch)",
-          "max_results": "Maximum Number of Results (departures/arrivals to return)"
+          "max_results": "Maximum Number of Results (departures/arrivals to return)",
+          "live_position": "Show live vehicle position on the map",
+          "operator": "Operator (for live position)"
         },
         "data_description": {
           "transport_modes": "Leave empty to show all modes.",
-          "time_window": "The Timetable API returns a fixed 60-minute window per call. Windows above 60 minutes trigger one extra API call per additional 60 minutes on every refresh (e.g. 180 minutes = 3 calls)."
+          "time_window": "The Timetable API returns a fixed 60-minute window per call. Windows above 60 minutes trigger one extra API call per additional 60 minutes on every refresh (e.g. 180 minutes = 3 calls).",
+          "live_position": "Adds a tracker following the next vehicle that reports its position. Not all operators do.",
+          "operator": "Leave on Automatic unless no vehicle shows up."
+        }
+      },
+      "gtfs_key": {
+        "title": "Live vehicle positions",
+        "description": "Live positions need a free **GTFS Sweden 3 Realtime** API key. Add that API to your project at {url}. You only enter it once; all sensors share it.",
+        "data": {
+          "gtfs_api_key": "GTFS Sweden 3 Realtime API key"
+        },
+        "data_description": {
+          "gtfs_api_key": "Leave empty to save without live position."
+        }
+      },
+      "init_live_positions": {
+        "title": "Live position settings",
+        "description": "All sensors share these settings.",
+        "data": {
+          "refresh_interval": "Seconds between position requests"
+        },
+        "data_description": {
+          "refresh_interval": "One request per interval in total, taking turns between operators. 120 seconds uses about 22,300 of the 30,000 monthly calls on a standard (Bronze) key."
         }
       },
       "init_resrobot": {
@@ -203,6 +286,10 @@
     }
   },
   "issues": {
+    "live_positions_missing": {
+      "title": "Trafiklab live positions need a GTFS key",
+      "description": "One or more sensors have live vehicle position turned on, but the shared **Live positions** entry was removed. Open **Configure** on one of those sensors and submit to enter the key again, or turn the option off."
+    },
     "invalid_api_key": {
       "title": "Invalid Trafiklab API key for {entry_title}",
       "description": "The API key configured for **{entry_title}** is unauthorized. Please reconfigure the integration with a valid Trafiklab API key."
