@@ -1,6 +1,6 @@
 {
   "name": "Trafiklab",
-  "homeassistant": "2024.8.0",
+  "homeassistant": "2024.11.0",
   "zip_release": true,
   "filename": "trafiklab.zip",
   "country": ["NO", "SE", "DK", "FI"]
