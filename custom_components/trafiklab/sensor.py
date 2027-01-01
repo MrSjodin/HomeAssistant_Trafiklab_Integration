@@ -29,6 +29,7 @@ from .const import (
     SENSOR_TYPE_RESROBOT,
 )
 from .coordinator import TrafikLabCoordinator
+from .map_icons import PICTURES, STOP_ICON
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,14 +47,14 @@ SENSOR_DESCRIPTIONS = [
     SensorEntityDescription(
         key="next_departure",
         translation_key="next_departure",
-        icon="mdi:bus-clock",
+        icon=STOP_ICON,
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.MINUTES,
     ),
     SensorEntityDescription(
         key="next_arrival",
         translation_key="next_arrival",
-        icon="mdi:bus-clock",
+        icon=STOP_ICON,
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.MINUTES,
     ),
@@ -180,6 +181,13 @@ class TrafikLabSensor(CoordinatorEntity[TrafikLabCoordinator], SensorEntity):
         except Exception as err:  # pragma: no cover
             _LOGGER.debug("Time parse error: %s", err)
             return None
+
+    @property
+    def entity_picture(self) -> str | None:
+        """Show the stop icon on the map instead of initials."""
+        if self._entry.data.get(CONF_SENSOR_TYPE, "departure") == SENSOR_TYPE_RESROBOT:
+            return None
+        return PICTURES[STOP_ICON]
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

@@ -27,6 +27,7 @@ from .const import (
     SENSOR_TYPE_DEPARTURE,
 )
 from .coordinator import TrafikLabCoordinator
+from .map_icons import PICTURES, vehicle_icon
 from .sensor import filter_realtime_items
 from .vehicle_positions import (
     Candidate,
@@ -62,7 +63,6 @@ class TrafikLabVehicleTracker(CoordinatorEntity[TrafikLabCoordinator], TrackerEn
 
     _attr_has_entity_name = True
     _attr_translation_key = "vehicle"
-    _attr_icon = "mdi:bus-marker"
     # Trackers are diagnostic entities by default; this one is a main feature
     _attr_entity_category = None
 
@@ -82,6 +82,21 @@ class TrafikLabVehicleTracker(CoordinatorEntity[TrafikLabCoordinator], TrackerEn
             "manufacturer": "Trafiklab",
             "model": "Public Transport",
         }
+
+    @property
+    def icon(self) -> str:
+        """Icon for the followed vehicle, or the sensor's only transport mode."""
+        if self._candidate:
+            mode = (self._candidate.item.get("route") or {}).get("transport_mode")
+        else:
+            modes = {**self._entry.data, **self._entry.options}.get(CONF_TRANSPORT_MODES) or []
+            mode = modes[0] if len(modes) == 1 else None
+        return vehicle_icon(mode)
+
+    @property
+    def entity_picture(self) -> str:
+        """Show the vehicle icon on the map instead of initials."""
+        return PICTURES[self.icon]
 
     @property
     def source_type(self) -> SourceType:

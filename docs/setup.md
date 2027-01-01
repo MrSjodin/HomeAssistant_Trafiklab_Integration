@@ -147,6 +147,8 @@ If the field is left empty, updates always occur. On template errors, the integr
 
 Departure and arrival sensors work with the Home Assistant [Map card](https://www.home-assistant.io/dashboards/map/). Travel Search sensors are not supported.
 
+Stops are marked with a bus stop icon, and vehicles with an icon for their transport type (bus, train, tram, metro or boat). The icons are set as entity pictures, so they show on any map without card settings, and also replace the icon in entity lists.
+
 ### Stop location (always on)
 
 Each departure/arrival sensor has `latitude` and `longitude` attributes for its stop, so no setup or extra API key is needed. When a stop area has several stop points, the location is the average of those serving the selected transport modes. Because the sensors have a location, they also appear on the default **Map** dashboard.
