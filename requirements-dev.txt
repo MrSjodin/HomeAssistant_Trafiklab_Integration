@@ -6,7 +6,7 @@
 pytest-homeassistant-custom-component==0.13.205
 
 # Pin transitive dependencies to versions compatible with the
-# Home Assistant 2024.8 / pytest-homeassistant-custom-component test stack.
+# Home Assistant / pytest-homeassistant-custom-component test stack.
 # josepy 2.x removed ComparableX509; acme >=2.11.0 (up to <5.7.0) switched
 # to ComparableKey and is compatible with josepy 2.x.
 josepy<3.0.0
@@ -16,10 +16,13 @@ acme<5.11.0
 # framework's teardown assertion rejects; keep on the 4.x series.
 pycares<4.9.0
 
+# Runtime requirement from manifest.json (live vehicle positions)
+gtfs-realtime-bindings==2.0.0
+
 # Code quality
 black>=26.10.1
 isort>=9.0.2
 flake8>=7.5.0
 mypy>=2.4.1
 
-homeassistant>=2024.8.0
+homeassistant>=2024.11.0
