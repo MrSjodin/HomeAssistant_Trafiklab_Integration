@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.trafiklab.calendar import TrafikLabCalendar
 from custom_components.trafiklab.const import DOMAIN
 
 from tests.components.trafiklab.const import (
@@ -157,3 +158,124 @@ async def test_calendar_resrobot_trip_spans_journey(hass: HomeAssistant) -> None
     assert datetime.fromisoformat(event["start"]) == dep.replace(tzinfo=_STOCKHOLM)
     assert datetime.fromisoformat(event["end"]) == arr.replace(tzinfo=_STOCKHOLM)
     assert "Buss 52 Stop A → Stop B" in event["description"]
+
+
+async def _refresh(hass: HomeAssistant, entity_id: str, payload: dict) -> None:
+    """Run one coordinator refresh that returns `payload`."""
+    entry_id = er.async_get(hass).async_get(entity_id).config_entry_id
+    with patch(_UPDATE, return_value=payload):
+        await hass.data[DOMAIN][entry_id].async_refresh()
+        await hass.async_block_till_done()
+
+
+def _revised(departure: dict, seconds: int) -> dict:
+    """Return the departure with its expected time moved by `seconds`."""
+    realtime = datetime.fromisoformat(departure["realtime"]) + timedelta(seconds=seconds)
+    return {**departure, "realtime": realtime.isoformat()}
+
+
+async def _starts(hass: HomeAssistant, entity_id: str) -> list[datetime]:
+    """Return the start of each event, as the API reports times (no offset)."""
+    return [
+        datetime.fromisoformat(event["start"]).astimezone(_STOCKHOLM).replace(tzinfo=None)
+        for event in await _events(hass, entity_id)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_calendar_reports_changed_events(hass: HomeAssistant) -> None:
+    """Home Assistant is told when the events change, but not on every refresh."""
+    departure = _departure("1", "Huskvarna", 10)
+    with patch.object(
+        TrafikLabCalendar, "async_update_event_listeners", create=True
+    ) as report:
+        entity_id = await _setup(
+            hass, ENTRY_DATA_DEPARTURE, ENTRY_OPTIONS_DEFAULT, {"departures": [departure]}, enable=True
+        )
+        report.reset_mock()
+
+        await _refresh(hass, entity_id, {"departures": [dict(departure)]})
+        report.assert_not_called()
+
+        await _refresh(hass, entity_id, {"departures": [_revised(departure, 90)]})
+        report.assert_called_once_with()
+
+        await _refresh(hass, entity_id, {"departures": []})
+        assert report.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_calendar_follows_revised_time_before_departure(hass: HomeAssistant, freezer) -> None:
+    """A departure that hasn't left yet moves with its expected time."""
+    departure = _departure("1", "Huskvarna", 10)
+    entity_id = await _setup(
+        hass, ENTRY_DATA_DEPARTURE, ENTRY_OPTIONS_DEFAULT, {"departures": [departure]}, enable=True
+    )
+
+    freezer.tick(timedelta(minutes=9))
+    revised = _revised(departure, 120)
+    await _refresh(hass, entity_id, {"departures": [revised]})
+    assert await _starts(hass, entity_id) == [datetime.fromisoformat(revised["realtime"])]
+
+
+@pytest.mark.asyncio
+async def test_calendar_keeps_departed_event(hass: HomeAssistant, freezer) -> None:
+    """Times revised after the departure has left don't move its event."""
+    departed = _departure("1", "Huskvarna", 10)
+    upcoming = _departure("1", "Råslätt", 20)
+    entity_id = await _setup(
+        hass,
+        ENTRY_DATA_DEPARTURE,
+        ENTRY_OPTIONS_DEFAULT,
+        {"departures": [departed, upcoming]},
+        enable=True,
+    )
+
+    freezer.tick(timedelta(minutes=10, seconds=20))
+    upcoming = _revised(upcoming, 60)
+    for seconds in (45, 180):
+        await _refresh(
+            hass, entity_id, {"departures": [_revised(departed, seconds), upcoming]}
+        )
+        assert await _starts(hass, entity_id) == [
+            datetime.fromisoformat(departed["realtime"]),
+            datetime.fromisoformat(upcoming["realtime"]),
+        ]
+
+    # Still not moved once the event has ended
+    freezer.tick(timedelta(minutes=1))
+    await _refresh(hass, entity_id, {"departures": [_revised(departed, 180), upcoming]})
+    assert await _starts(hass, entity_id) == [datetime.fromisoformat(upcoming["realtime"])]
+
+
+@pytest.mark.asyncio
+async def test_calendar_keeps_dropped_departure_until_it_ends(hass: HomeAssistant, freezer) -> None:
+    """A departure the API drops after it has left stays until its event ends."""
+    departure = _departure("1", "Huskvarna", 10)
+    entity_id = await _setup(
+        hass, ENTRY_DATA_DEPARTURE, ENTRY_OPTIONS_DEFAULT, {"departures": [departure]}, enable=True
+    )
+
+    freezer.tick(timedelta(minutes=10, seconds=20))
+    await _refresh(hass, entity_id, {"departures": []})
+    assert len(await _events(hass, entity_id)) == 1
+    assert hass.states.get(entity_id).state == "on"
+
+    freezer.tick(timedelta(minutes=1))
+    await _refresh(hass, entity_id, {"departures": []})
+    assert await _events(hass, entity_id) == []
+    assert hass.states.get(entity_id).state == "off"
+
+
+@pytest.mark.asyncio
+async def test_calendar_removes_dropped_upcoming_departure(hass: HomeAssistant) -> None:
+    """A departure that disappears before it has left is removed right away."""
+    entity_id = await _setup(
+        hass,
+        ENTRY_DATA_DEPARTURE,
+        ENTRY_OPTIONS_DEFAULT,
+        {"departures": [_departure("1", "Huskvarna", 10)]},
+        enable=True,
+    )
+    await _refresh(hass, entity_id, {"departures": []})
+    assert await _events(hass, entity_id) == []

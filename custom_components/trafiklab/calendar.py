@@ -7,6 +7,9 @@ it from the entity settings to use it.
 
 The calendar only knows what the coordinator holds, i.e. the configured time
 window ahead. Past events and events outside the window are not available.
+
+Realtime data moves events on almost every refresh. The calendar reports these
+changes to Home Assistant, so calendar triggers follow them (2027.1 or later).
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ from zoneinfo import ZoneInfo
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -45,6 +48,10 @@ API_TIME_ZONE = ZoneInfo("Europe/Stockholm")
 # Departures and arrivals are points in time; give them a short duration so
 # they render as events
 POINT_EVENT_DURATION = timedelta(minutes=1)
+
+# An event with the key that identifies its departure or arrival across
+# refreshes, or None when it can't be (or shouldn't be) followed
+type _KeyedEvent = tuple[tuple[str, str] | None, CalendarEvent]
 
 _TEXT = {
     "en": {
@@ -107,6 +114,7 @@ class TrafikLabCalendar(CoordinatorEntity[TrafikLabCoordinator], CalendarEntity)
         self._entry = entry
         self._sensor_type = entry.data.get(CONF_SENSOR_TYPE, SENSOR_TYPE_DEPARTURE)
         self._attr_unique_id = f"{entry.entry_id}_calendar"
+        self._events: list[_KeyedEvent] = []
         if self._sensor_type == SENSOR_TYPE_RESROBOT:
             self._attr_translation_key = "trips"
             self._attr_icon = "mdi:train-bus"
@@ -127,11 +135,27 @@ class TrafikLabCalendar(CoordinatorEntity[TrafikLabCoordinator], CalendarEntity)
             "model": "Public Transport",
         }
 
+    async def async_added_to_hass(self) -> None:
+        """Build the events from the data the coordinator already has."""
+        self._update_events()
+        await super().async_added_to_hass()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Update the events, and report them to Home Assistant if they changed."""
+        changed = self._update_events()
+        super()._handle_coordinator_update()
+        # Not available in all supported Home Assistant versions
+        if changed and (
+            report := getattr(self, "async_update_event_listeners", None)
+        ):
+            report()
+
     @property
     def event(self) -> CalendarEvent | None:
         """Return the current or next event."""
         now = dt_util.now()
-        for event in self._build_events():
+        for _, event in self._events:
             if event.end > now:
                 return event
         return None
@@ -142,7 +166,7 @@ class TrafikLabCalendar(CoordinatorEntity[TrafikLabCoordinator], CalendarEntity)
         """Return the events overlapping the requested range."""
         return [
             event
-            for event in self._build_events()
+            for _, event in self._events
             if event.start < end_date and event.end > start_date
         ]
 
@@ -153,22 +177,50 @@ class TrafikLabCalendar(CoordinatorEntity[TrafikLabCoordinator], CalendarEntity)
         language = (self.hass.config.language or "en").split("-")[0] if self.hass else "en"
         return _TEXT.get(language, _TEXT["en"])[key]
 
-    def _build_events(self) -> list[CalendarEvent]:
+    @callback
+    def _update_events(self) -> bool:
+        """Update the events from the coordinator data, return True if they changed.
+
+        Trafiklab keeps revising the time of a departure after it has left, and
+        then drops it. Once its expected time has passed, the event is kept as it
+        was, at least until it ends. Otherwise triggers could fire twice for the
+        same departure, or miss its end.
+        """
+        now = dt_util.now()
+        departed = {
+            key: event
+            for key, event in self._events
+            if key is not None and event.start <= now
+        }
+        current = self._build_events()
+        current_keys = {key for key, _ in current}
+        events = [(key, departed.get(key, event)) for key, event in current]
+        events.extend(
+            (key, event)
+            for key, event in departed.items()
+            if key not in current_keys and event.end > now
+        )
+        events.sort(key=lambda keyed: keyed[1].start)
+
+        changed = events != self._events
+        self._events = events
+        return changed
+
+    def _build_events(self) -> list[_KeyedEvent]:
         data = self.coordinator.data
         if not data:
             return []
         try:
             if self._sensor_type == SENSOR_TYPE_RESROBOT:
-                events = self._build_trip_events(data)
-            else:
-                events = self._build_stop_events(data)
+                # The planner only returns trips that haven't started, so there
+                # is nothing to keep from one refresh to the next
+                return [(None, event) for event in self._build_trip_events(data)]
+            return self._build_stop_events(data)
         except Exception:  # pragma: no cover - never break the calendar on odd data
             _LOGGER.exception("Failed to build calendar events for %s", self.entity_id)
             return []
-        events.sort(key=lambda event: event.start)
-        return events
 
-    def _build_stop_events(self, data: dict) -> list[CalendarEvent]:
+    def _build_stop_events(self, data: dict) -> list[_KeyedEvent]:
         key = "arrivals" if self._sensor_type == SENSOR_TYPE_ARRIVAL else "departures"
         raw_items = data.get(key)
         if not isinstance(raw_items, list):
@@ -181,7 +233,7 @@ class TrafikLabCalendar(CoordinatorEntity[TrafikLabCoordinator], CalendarEntity)
             cfg.get(CONF_TRANSPORT_MODES) or [],
         )
 
-        events: list[CalendarEvent] = []
+        events: list[_KeyedEvent] = []
         for item in items:
             scheduled = parse_api_time(item.get("scheduled"))
             expected = parse_api_time(item.get("realtime")) or scheduled
@@ -218,19 +270,21 @@ class TrafikLabCalendar(CoordinatorEntity[TrafikLabCoordinator], CalendarEntity)
 
             trip = item.get("trip") or {}
             uid = None
+            event_key = None
             if trip.get("trip_id"):
                 uid = f"{trip.get('trip_id')}_{trip.get('start_date', '')}"
+                # A trip can call at the same stop more than once
+                event_key = (uid, item.get("scheduled") or "")
 
-            events.append(
-                CalendarEvent(
-                    start=expected,
-                    end=expected + POINT_EVENT_DURATION,
-                    summary=summary,
-                    description="\n".join(lines),
-                    location=(item.get("stop") or {}).get("name") or None,
-                    uid=uid,
-                )
+            event = CalendarEvent(
+                start=expected,
+                end=expected + POINT_EVENT_DURATION,
+                summary=summary,
+                description="\n".join(lines),
+                location=(item.get("stop") or {}).get("name") or None,
+                uid=uid,
             )
+            events.append((event_key, event))
         return events
 
     def _build_trip_events(self, data: dict) -> list[CalendarEvent]:
